@@ -37,6 +37,7 @@ kotlin {
 
 tasks.test {
     useJUnit()
+    testLogging { events("passed", "skipped", "failed") }
 }
 
 publishing {

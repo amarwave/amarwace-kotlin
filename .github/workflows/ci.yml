@@ -15,7 +15,10 @@ jobs:
 
       - uses: actions/setup-java@v4
         with:
-          java-version: "17"
+          # The SDK is built with Java 8, Gradle runs on the last one listed.
+          java-version: |
+            8
+            17
           distribution: temurin
 
       - name: Setup Gradle
@@ -40,7 +43,10 @@ jobs:
 
       - uses: actions/setup-java@v4
         with:
-          java-version: "17"
+          # The SDK is built with Java 8, Gradle runs on the last one listed.
+          java-version: |
+            8
+            17
           distribution: temurin
 
       - name: Setup Gradle
