@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.0.1")
+    implementation("com.github.amarwave:amarwace-kotlin:1.0.2")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.0.1'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.0.2'
 }
 ```
 
@@ -216,7 +216,6 @@ val aw = AmarWave(AmarWaveConfig(
 | `us` | `wss://amarwave.com` | `https://amarwave.com` |
 | `ap1` | `wss://amarwave.com` | `https://amarwave.com` |
 | `ap2` | `wss://amarwave.com` | `https://amarwave.com` |
-| `local` | `ws://localhost:3001` | `http://localhost:8000` |
 
 ---
 

@@ -11,7 +11,7 @@ data class AmarWaveConfig(
     val appKey: String,
     /** Your app's secret — used for HMAC auth on private/presence channels. */
     val appSecret: String = "",
-    /** Named cluster: "default", "eu", "us", "ap1", "ap2", "local". */
+    /** Named cluster: "default", "eu", "us", "ap1", "ap2". */
     val cluster: String = "default",
     /** Override WebSocket hostname (skips cluster resolution when set). */
     val wsHost: String? = null,
