@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.1.0")
+    implementation("com.github.amarwave:amarwace-kotlin:1.1.1")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.1.0'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.1.1'
 }
 ```
 
@@ -60,7 +60,7 @@ val aw = AmarWave(AmarWaveConfig(
     appKey    = "YOUR_APP_KEY",
     appSecret = "YOUR_APP_SECRET",
     cluster   = "default",
-    forceTLS  = true,   // always true for production
+    forceTLS  = true,   // this is the default
 ))
 
 // Connection events
@@ -207,7 +207,7 @@ val aw = AmarWave(AmarWaveConfig(
 | `appKey` | String | (required) | Your application key |
 | `appSecret` | String | `""` | Secret for HMAC auth on private/presence channels |
 | `cluster` | String | `"default"` | Named cluster — resolves host automatically |
-| `forceTLS` | Boolean | `false` | Use `wss://` — **always set `true` for production** |
+| `forceTLS` | Boolean | `true` | Use `wss://` and `https://`. Off by default only for a [local server](#local-development) |
 | `wsHost` | String? | null | Override WebSocket hostname |
 | `wsPort` | Int | 80 | WebSocket port (plain) |
 | `wssPort` | Int | 443 | WebSocket port (TLS) |
@@ -218,6 +218,47 @@ val aw = AmarWave(AmarWaveConfig(
 | `maxReconnectDelay` | Long | 30000 | Max reconnect delay (ms) |
 | `maxRetries` | Int | 5 | Max reconnect attempts (0 = unlimited) |
 | `activityTimeout` | Long | 120000 | Inactivity timeout before ping (ms) |
+
+## Local development
+
+TLS (`wss://` and `https://`) is on by default. So this code works the same on `localhost` and in production:
+
+```kotlin
+val aw = AmarWave(AmarWaveConfig(appKey = "YOUR_APP_KEY", cluster = "default"))
+```
+
+What counts is the server that you connect to, not where your app runs. TLS is off by default only for a server on your own PC or network:
+
+- `localhost`, and names that end with `.localhost`
+- `127.x.x.x` and `::1`
+- `10.x.x.x`, `172.16.x.x` to `172.31.x.x` and `192.168.x.x`
+
+```kotlin
+val aw = AmarWave(AmarWaveConfig(
+    appKey = "YOUR_APP_KEY",
+    wsHost = "10.0.2.2", // your PC, seen from the Android emulator
+    wsPort = 3001,
+))
+```
+
+For any other server without TLS, also a name like `mypc.local`, set `forceTLS = false`. Your own `true` or `false` always wins.
+
+If you set `wsHost` and `apiHost`, both use the same setting, and `wsHost` decides it.
+
+**Android** blocks plain connections by default from Android 9 (API level 28). Allow only your PC. Make `res/xml/network_security_config.xml`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>
+```
+
+Then add `android:networkSecurityConfig="@xml/network_security_config"` to `<application>` in `AndroidManifest.xml`. In the Android emulator, `10.0.2.2` is your PC. For a real phone, write the network address of your PC.
+
+An app that connects to amarwave.com needs none of this.
 
 ## Cluster shortcuts
 
