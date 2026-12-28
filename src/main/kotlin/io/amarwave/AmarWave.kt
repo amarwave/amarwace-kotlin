@@ -176,7 +176,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     // ── WebSocket ─────────────────────────────────────────────────────────────
 
     private fun buildWsUrl(): String {
-        val url = "$resolvedWsBase/ws?app_key=${config.appKey}"
+        val url = "$resolvedWsBase/ws?app_key=${config.appKey}&members=1"
         log.fine("[AmarWave] WS URL: $url")
         return url
     }
@@ -220,6 +220,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         val event   = obj.optString("event")
         val channel = obj.optString("channel")
         val data    = parseData(obj.opt("data"))
+        val id      = obj.optString("id").ifEmpty { null }
 
         when (event) {
             "amarwave:connection_established" -> {
@@ -252,6 +253,8 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
             "amarwave_internal:subscription_succeeded" -> {
                 channels[channel]?.let { ch ->
                     ch.subscribed = true
+                    ch.lastEventId = ch.lastEventId ?: id
+                    ch.setMembers(data)
                     ch.fireEvent("subscribed", data)
                     // flushQueue makes blocking HTTP publish calls — dispatch off WS thread
                     scheduler.submit { ch.flushQueue() }
@@ -264,9 +267,14 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                 log.warning("[AmarWave] Subscription error on $channel: $data")
             }
 
+            "amarwave_internal:member_added", "amarwave_internal:member_removed" -> {
+                (data as? Map<*, *>)?.let { channels[channel]?.memberEvent(event.endsWith("added"), it) }
+            }
+
             else -> {
-                if (channel.isNotEmpty()) {
-                    channels[channel]?.fireEvent(event, data)
+                channels[channel]?.let { ch ->
+                    if (id != null) ch.lastEventId = id
+                    ch.fireEvent(event, data)
                 }
                 emit(event, mapOf("channel" to channel, "data" to data))
             }
@@ -328,7 +336,15 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
             return
         }
 
+        // After a reconnect the server first sends what this channel missed.
+        ch.lastEventId?.let { data["last_event_id"] = it }
+        (data["channel_data"] as? String)?.let { ch.setMe(parseData(it)) }
         rawSend(mapOf("event" to "amarwave:subscribe", "data" to data))
+    }
+
+    internal fun sendClientEvent(channel: String, event: String, data: Any?): Boolean {
+        if (state != ConnectionState.CONNECTED) return false
+        return rawSend(mapOf("event" to event, "channel" to channel, "data" to (data ?: emptyMap<String, Any>())))
     }
 
     /**
@@ -422,10 +438,11 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
 
     // ── Utilities ─────────────────────────────────────────────────────────────
 
-    private fun rawSend(payload: Map<String, Any?>) {
-        val ws = webSocket ?: return
-        if (ws.send(JSONObject(payload).toString())) return
+    private fun rawSend(payload: Map<String, Any?>): Boolean {
+        val ws = webSocket ?: return false
+        if (ws.send(JSONObject(payload).toString())) return true
         log.warning("[AmarWave] Send failed — socket may be closing")
+        return false
     }
 
     private fun setState(newState: ConnectionState) {

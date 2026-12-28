@@ -299,4 +299,32 @@ class AmarWaveTest {
         assertEquals("", lastRequestBody)
         aw.shutdown()
     }
+
+    @Test
+    fun `presence channel keeps the member list`() {
+        val aw  = AmarWave(AmarWaveConfig(appKey = "k"))
+        val ch  = Channel("presence-room", aw)
+        val log = mutableListOf<String>()
+        ch.bind("member_added")   { log.add("+${ch.memberCount}") }
+        ch.bind("member_removed") { log.add("-${ch.memberCount}") }
+
+        ch.setMe(mapOf("user_id" to 7, "user_info" to mapOf("name" to "Me")))
+        ch.setMembers(mapOf("presence" to mapOf("hash" to mapOf("7" to null))))
+        assertEquals("7", ch.me!!["user_id"])
+        assertEquals(setOf("7"), ch.members.keys)
+
+        ch.memberEvent(true, mapOf("user_id" to "ali", "user_info" to mapOf("name" to "Ali")))
+        assertEquals("Ali", ch.members["ali"]!!["name"])
+        ch.memberEvent(false, mapOf("user_id" to "ali"))
+        assertEquals(listOf("+2", "-1"), log)
+        aw.shutdown()
+    }
+
+    @Test
+    fun `client events need a private or presence channel`() {
+        val aw = AmarWave(AmarWaveConfig(appKey = "k"))
+        assertFalse(Channel("private-room", aw).sendClientEvent("typing"))
+        assertThrows(IllegalArgumentException::class.java) { Channel("chat", aw).sendClientEvent("typing") }
+        aw.shutdown()
+    }
 }

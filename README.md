@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.0.2")
+    implementation("com.github.amarwave:amarwace-kotlin:1.1.0")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.0.2'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.1.0'
 }
 ```
 
@@ -134,10 +134,22 @@ val ch = aw.subscribe("private-orders")
 // SDK signs automatically using your appSecret
 ```
 
-### Presence channel (membership tracking)
+### Who is online, client events and missed events
+
 ```kotlin
-val ch = aw.subscribe("presence-lobby")
+val room = aw.subscribe("presence-lobby")
+
+room.bind("subscribed") { println("${room.memberCount} ${room.members} ${room.me}") }
+room.bind("member_added") { member -> println("Joined $member") }
+room.bind("member_removed") { member -> println("Left $member") }
+
+room.sendClientEvent("typing", mapOf("on" to true))
+room.bind("client-typing") { data -> println(data) }
 ```
+
+`sendClientEvent` sends to the other members without your server. It works on `private-` and `presence-` channels and gives `false` when you are not subscribed yet.
+
+After a lost connection the package joins your channels again and gets the events it missed. AmarWave keeps about the last 500 events of a channel, for up to 24 hours.
 
 ### Server-side auth (without appSecret on client)
 ```kotlin
