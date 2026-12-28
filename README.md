@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.1.1")
+    implementation("com.github.amarwave:amarwace-kotlin:1.2.0")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.1.1'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.2.0'
 }
 ```
 
@@ -199,6 +199,35 @@ val aw = AmarWave(AmarWaveConfig(
 ```
 
 ---
+
+## Beams: push notifications
+
+Notifications arrive also when the app is closed. They go through your own Firebase project. First upload its key file in the AmarWave dashboard under **Beams**; the [guide](https://amarwave.com/docs/beams-phones) shows each step.
+
+```kotlin
+// Keep one of these for the whole app
+class PhoneStorage(private val prefs: SharedPreferences) : BeamsStorage {
+    override fun read(key: String) = prefs.getString(key, null)
+    override fun write(key: String, value: String?) = prefs.edit().putString(key, value).apply()
+}
+
+val aw    = AmarWave(AmarWaveConfig(appKey = "YOUR_APP_KEY"))
+val beams = aw.beams(PhoneStorage(getSharedPreferences("beams", MODE_PRIVATE)))
+
+// The functions wait for the server, so not on the main thread
+FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+    lifecycleScope.launch(Dispatchers.IO) {
+        beams.start(token)
+        beams.addInterest("news")
+    }
+}
+
+// Link the phone to a user. Your server confirms it.
+// aw.beams(storage, "https://your-site.com/beams/auth", mapOf("Authorization" to "Bearer $login"))
+// beams.setUser("user-123")
+```
+
+Call `start` each time the app starts, and when Firebase gives a new token. Send from your server, never from the app.
 
 ## Configuration
 

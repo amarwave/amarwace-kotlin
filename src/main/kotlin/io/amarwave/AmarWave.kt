@@ -173,6 +173,17 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         }
     }
 
+    /**
+     * Push notifications for this Android app. Create it once and keep it.
+     *
+     * @param storage      where the device is remembered, for example SharedPreferences
+     * @param authEndpoint full address on your server that confirms the user, needed for [Beams.setUser]
+     * @param authHeaders  extra headers for [authEndpoint], such as the login token of the user
+     */
+    @JvmOverloads
+    fun beams(storage: BeamsStorage, authEndpoint: String? = null, authHeaders: Map<String, String> = emptyMap()): Beams =
+        Beams(http.newBuilder().readTimeout(15, TimeUnit.SECONDS).build(), resolvedApiBase, config.appKey, storage, authEndpoint, authHeaders)
+
     // ── WebSocket ─────────────────────────────────────────────────────────────
 
     private fun buildWsUrl(): String {
