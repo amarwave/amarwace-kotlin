@@ -332,16 +332,20 @@ class AmarWaveTest {
 
     @Test
     fun `TLS is on by default and off only for a local server`() {
-        assertTrue(AmarWaveConfig("k").forceTLS)
-        assertTrue(AmarWaveConfig("k", cluster = "default").forceTLS)
-        assertFalse(AmarWaveConfig("k", cluster = "local").forceTLS)
+        assertTrue(AmarWaveConfig("k").usesTLS(null))
+        assertTrue(AmarWaveConfig("k", cluster = "default").usesTLS(null))
+        assertFalse(AmarWaveConfig("k", cluster = "local").usesTLS(null))
         for (host in listOf("localhost", "app.localhost", "127.0.0.1", "127.8.8.8", "::1", "10.0.2.2", "192.168.1.5", "172.16.0.9", "172.31.255.1")) {
-            assertFalse(host, AmarWaveConfig("k", wsHost = host).forceTLS)
-            assertTrue(host, AmarWaveConfig("k", wsHost = host, forceTLS = true).forceTLS)
+            assertFalse(host, AmarWaveConfig("k").usesTLS(host))
+            assertTrue(host, AmarWaveConfig("k", forceTLS = true).usesTLS(host))
         }
         for (host in listOf("realtime.example.com", "172.15.0.1", "172.32.0.1", "11.0.0.1", "192.169.1.1", "10.example.com", "localhost.example.com", "10.0.0.1.example.com")) {
-            assertTrue(host, AmarWaveConfig("k", wsHost = host).forceTLS)
-            assertFalse(host, AmarWaveConfig("k", wsHost = host, forceTLS = false).forceTLS)
+            assertTrue(host, AmarWaveConfig("k").usesTLS(host))
+            assertFalse(host, AmarWaveConfig("k", forceTLS = false).usesTLS(host))
         }
+        // Each address is checked by itself
+        val mixed = AmarWaveConfig("k", apiHost = "localhost")
+        assertTrue(mixed.usesTLS(mixed.wsHost))
+        assertFalse(mixed.usesTLS(mixed.apiHost))
     }
 }

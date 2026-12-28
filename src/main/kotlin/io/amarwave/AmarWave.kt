@@ -71,7 +71,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     init {
         val clusterKey = config.cluster.lowercase()
         val cluster    = CLUSTERS[clusterKey] ?: CLUSTERS["default"]!!
-        val useTLS     = config.forceTLS
+        val useTLS     = config.usesTLS(config.wsHost)
 
         resolvedWsBase = when {
             config.wsHost != null -> {
@@ -82,7 +82,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         }
 
         resolvedApiBase = when {
-            config.apiHost != null -> "http${if (useTLS) "s" else ""}://${config.apiHost}:${config.apiPort}"
+            config.apiHost != null -> "http${if (config.usesTLS(config.apiHost)) "s" else ""}://${config.apiHost}:${config.apiPort}"
             else -> cluster.api
         }
     }

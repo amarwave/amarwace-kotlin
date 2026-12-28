@@ -24,10 +24,10 @@ data class AmarWaveConfig(
     /** API port. Default: 8000. */
     val apiPort: Int = 8000,
     /**
-     * Use wss:// and https://. Default: true. It is false by default only for a local server
-     * (localhost or a private network IP address).
+     * true: always wss:// and https://. false: plain ws:// and http://.
+     * null (default): TLS is on, and off only for a local server (localhost or a private network IP address).
      */
-    val forceTLS: Boolean = !isLocalServer(cluster, wsHost),
+    val forceTLS: Boolean? = null,
     /** Server auth endpoint for private/presence channels (server-side auth mode). */
     val authEndpoint: String = "/broadcasting/auth",
     /** Headers sent with server-auth requests. */
@@ -52,11 +52,15 @@ private val LOCAL_IPV4 =
  * True for a server on the developer's own PC or local network. TLS is off by default only for
  * these. Looks at the text of the host and makes no DNS lookup.
  */
-internal fun isLocalServer(cluster: String, wsHost: String?): Boolean {
-    val host = wsHost.orEmpty().lowercase().removeSurrounding("[", "]")
+internal fun isLocalServer(cluster: String, hostname: String?): Boolean {
+    val host = hostname.orEmpty().lowercase().removeSurrounding("[", "]")
     return cluster.lowercase() == "local" || host == "localhost" || host.endsWith(".localhost") ||
         host == "::1" || LOCAL_IPV4.matches(host)
 }
+
+/** Whether to use TLS for [hostname], or for the cluster's own host when it is null. */
+internal fun AmarWaveConfig.usesTLS(hostname: String?): Boolean =
+    forceTLS ?: !isLocalServer(cluster, hostname)
 
 /** @internal Resolved cluster URLs. */
 internal data class ClusterConfig(

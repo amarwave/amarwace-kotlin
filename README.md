@@ -243,8 +243,6 @@ val aw = AmarWave(AmarWaveConfig(
 
 For any other server without TLS, also a name like `mypc.local`, set `forceTLS = false`. Your own `true` or `false` always wins.
 
-If you set `wsHost` and `apiHost`, both use the same setting, and `wsHost` decides it.
-
 **Android** blocks plain connections by default from Android 9 (API level 28). Allow only your PC. Make `res/xml/network_security_config.xml`:
 
 ```xml
