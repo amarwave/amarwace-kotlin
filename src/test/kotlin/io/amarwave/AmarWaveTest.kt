@@ -328,6 +328,34 @@ class AmarWaveTest {
         aw.shutdown()
     }
 
+    // ── Users and cache channels ──────────────────────────────────────────────
+
+    @Test
+    fun `user events, cache miss and a failed sign-in`() {
+        val aw = AmarWave(AmarWaveConfig("k"))
+        val server = AmarWave::class.java.getDeclaredMethod("handleRawMessage", String::class.java).apply { isAccessible = true }
+        val got = mutableListOf<String>()
+        aw.user.bindGlobal { event, data -> got.add("$event $data") }
+
+        server.invoke(aw, """{"event":"amarwave:signin_success","data":{"user_data":"{\"id\":\"7\"}"}}""")
+        assertEquals("7", aw.user.id)
+        assertNull(aw.channel("#server-to-user-7"))
+        server.invoke(aw, """{"event":"amarwave_internal:subscription_succeeded","channel":"#server-to-user-7","data":{}}""")
+        server.invoke(aw, """{"event":"order","channel":"#server-to-user-7","data":{"n":1},"id":"6-0"}""")
+        server.invoke(aw, """{"event":"order","channel":"#server-to-user-8","data":{"n":2}}""")
+        server.invoke(aw, """{"event":"amarwave:error","data":{"message":"user sign-in failed","code":4009}}""")
+        assertEquals(listOf("signed_in {id=7}", "order {n=1}", "error user sign-in failed"), got)
+        assertEquals("6-0", aw.user.channel!!.lastEventId)
+
+        var missed = 0
+        val channels = AmarWave::class.java.getDeclaredField("channels").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (channels.get(aw) as MutableMap<String, Channel>)["cache-btc"] = Channel("cache-btc", aw).apply { bind("cache_miss") { missed++ } }
+        server.invoke(aw, """{"event":"amarwave:cache_miss","channel":"cache-btc","data":{}}""")
+        assertEquals(1, missed)
+        aw.shutdown()
+    }
+
     // ── TLS ───────────────────────────────────────────────────────────────────
 
     @Test

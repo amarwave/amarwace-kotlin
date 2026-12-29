@@ -42,6 +42,8 @@ data class AmarWaveConfig(
     val activityTimeout: Long = 120_000L,
     /** Time to wait for a pong before reconnecting (ms). */
     val pongTimeout: Long = 30_000L,
+    /** Full address on your server that confirms the user for [AmarWave.signin]. Uses [authHeaders]. */
+    val userAuthEndpoint: String = "/broadcasting/user-auth",
 )
 
 /** 10.x.x.x, 127.x.x.x, 172.16.x.x to 172.31.x.x and 192.168.x.x */

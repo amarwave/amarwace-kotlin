@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- New: `aw.signin()` says which user is on the connection, and `aw.user` gets the events your server sends to this user.
+- New: when your server disconnects the user, the client stays away until `connect()`.
+- New: cache channels tell `cache_miss` when there is no last event.
+- Fix: the client now reconnects when the server closes the connection in the normal way.
+
 ## 1.2.0
 
 - New: Beams, push notifications for your app through your own Firebase project. See `aw.beams()`.

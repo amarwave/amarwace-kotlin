@@ -8,6 +8,9 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
 
+/** Close code of the server after it disconnected the user. */
+private const val USER_DISCONNECTED = 4009
+
 /**
  * AmarWave real-time WebSocket client for Android / JVM.
  *
@@ -43,7 +46,12 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     var socketId: String? = null
         private set
 
+    /** The signed-in user. See [signin]. */
+    val user = User()
+
     // ── Internal ──────────────────────────────────────────────────────────────
+
+    @Volatile private var signinWanted = false
 
     private val log = Logger.getLogger("AmarWave")
 
@@ -147,6 +155,23 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     fun channel(channelName: String): Channel? = channels[channelName]
 
     /**
+     * Say which user is on this connection. Your server at
+     * [AmarWaveConfig.userAuthEndpoint] confirms it. After a reconnect it is done
+     * again. Auto-connects if needed.
+     *
+     * ```kotlin
+     * aw.user.bind("new-order") { order -> println(order) }
+     * aw.signin()
+     * ```
+     */
+    fun signin(): AmarWave {
+        signinWanted = true
+        if (state != ConnectionState.CONNECTED) connect()
+        else if (user.id == null) scheduler.submit { doSignin() }
+        return this
+    }
+
+    /**
      * Publish an event via HTTP POST to /api/v1/trigger.
      * Runs synchronously — call from a background thread or wrap in a coroutine.
      *
@@ -217,14 +242,23 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
             log.warning("[AmarWave] WS failure: ${t.message}")
             emit("error", t)
             connection.fireError(t)
-            onClose(wasError = true)
+            onClose(0)
+        }
+
+        // Without an answer to the server's close, OkHttp never calls onClosed.
+        override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+            ws.close(1000, null)
         }
 
         override fun onClosed(ws: WebSocket, code: Int, reason: String) {
             log.fine("[AmarWave] WS closed: $code $reason")
-            onClose(wasError = false)
+            onClose(code)
         }
     }
+
+    /** The channel of a message, also the one with the events for the user. */
+    private fun channelOf(name: String): Channel? =
+        channels[name] ?: user.channel?.takeIf { it.name == name }
 
     private fun handleRawMessage(raw: String) {
         val obj = try { JSONObject(raw) } catch (_: Exception) { return }
@@ -244,7 +278,23 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                 // make a blocking HTTP call for server-side auth) to the scheduler so
                 // we never block OkHttp's internal WebSocket listener thread.
                 val pending = channels.values.map { it.also { ch -> ch.subscribed = false } }
-                scheduler.submit { pending.forEach { doSubscribe(it) } }
+                scheduler.submit {
+                    pending.forEach { doSubscribe(it) }
+                    if (signinWanted) doSignin()
+                }
+            }
+
+            "amarwave:signin_success" -> {
+                val signed = (data as? Map<*, *>)?.get("user_data") as? String
+                (parseData(signed) as? Map<*, *>)?.let { doSubscribe(user.signedIn(it, this)) }
+            }
+
+            "amarwave:cache_miss" -> channelOf(channel)?.fireEvent("cache_miss", null)
+
+            "amarwave:disconnected" -> {
+                // The server closed the connections of this user: do not come back.
+                if (((data as? Map<*, *>)?.get("code") as? Number)?.toInt() == USER_DISCONNECTED) intentionalClose = true
+                emit(event, mapOf("channel" to channel, "data" to data))
             }
 
             "amarwave:error" -> {
@@ -253,6 +303,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                     else         -> d?.toString() ?: "Server error"
                 }
                 log.warning("[AmarWave] Server error: $msg")
+                if (msg.startsWith("user sign-in")) user.emit("error", msg)
                 emit("error", RuntimeException(msg))
                 connection.fireError(RuntimeException(msg))
             }
@@ -262,7 +313,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
             }
 
             "amarwave_internal:subscription_succeeded" -> {
-                channels[channel]?.let { ch ->
+                channelOf(channel)?.let { ch ->
                     ch.subscribed = true
                     ch.lastEventId = ch.lastEventId ?: id
                     ch.setMembers(data)
@@ -283,7 +334,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
             }
 
             else -> {
-                channels[channel]?.let { ch ->
+                channelOf(channel)?.let { ch ->
                     if (id != null) ch.lastEventId = id
                     ch.fireEvent(event, data)
                 }
@@ -312,6 +363,20 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
             }
         }
         return map
+    }
+
+    // ── User sign-in ──────────────────────────────────────────────────────────
+
+    private fun doSignin() {
+        val socket = socketId ?: return
+        try {
+            val signed = askServer(config.userAuthEndpoint, JSONObject().put("socket_id", socket))
+            if (socket != socketId) return // connected again meanwhile
+            rawSend(mapOf("event" to "amarwave:signin", "data" to mapOf(
+                "auth" to signed.getString("auth"), "user_data" to signed.getString("user_data"))))
+        } catch (e: Exception) {
+            if (socket == socketId) user.emit("error", e.message)
+        }
     }
 
     // ── Subscribe ─────────────────────────────────────────────────────────────
@@ -371,26 +436,28 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
      * @throws Exception if the auth endpoint returns a non-2xx response.
      */
     private fun serverAuth(ch: Channel, data: MutableMap<String, Any>) {
-        val body = JSONObject()
+        val respJson = askServer(config.authEndpoint, JSONObject()
             .put("socket_id",    socketId)
-            .put("channel_name", ch.name)
-            .toString()
+            .put("channel_name", ch.name))
+        respJson.keys().forEach { key -> data[key] = respJson.get(key) }
+    }
 
+    /** Asks the app's own server for a signature. */
+    private fun askServer(url: String, body: JSONObject): JSONObject {
         val reqBuilder = Request.Builder()
-            .url(config.authEndpoint)
-            .post(body.toRequestBody("application/json".toMediaType()))
+            .url(url)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
             .addHeader("Content-Type", "application/json")
 
         config.authHeaders.forEach { (k, v) -> reqBuilder.addHeader(k, v) }
 
         val respBody = http.newCall(reqBuilder.build()).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw Exception("Auth endpoint returned ${resp.code} for channel '${ch.name}'")
+                throw Exception("Auth endpoint returned ${resp.code}")
             }
-            resp.body?.string() ?: throw Exception("Empty auth response for '${ch.name}'")
+            resp.body?.string() ?: throw Exception("Empty auth response")
         }
-        val respJson = JSONObject(respBody)
-        respJson.keys().forEach { key -> data[key] = respJson.get(key) }
+        return JSONObject(respBody)
     }
 
     // ── Timers ────────────────────────────────────────────────────────────────
@@ -425,9 +492,11 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
 
     // ── Reconnect ─────────────────────────────────────────────────────────────
 
-    private fun onClose(wasError: Boolean) {
+    private fun onClose(code: Int) {
         clearTimers()
         socketId = null
+        user.left()
+        if (code == USER_DISCONNECTED) intentionalClose = true
         channels.values.forEach { it.subscribed = false }
         if (intentionalClose) {
             setState(ConnectionState.DISCONNECTED)
