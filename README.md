@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.3.0")
+    implementation("com.github.amarwave:amarwace-kotlin:1.4.0")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.3.0'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.4.0'
 }
 ```
 
@@ -251,6 +251,22 @@ FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
 ```
 
 Call `start` each time the app starts, and when Firebase gives a new token. Send from your server, never from the app.
+
+### See who opened a notification
+
+The dashboard shows how many people opened each notification when your app tells it:
+
+```kotlin
+// In the activity that the tap opens, in onCreate and in onNewIntent
+beams.opened(intent.getStringExtra("amarwave_report"))
+
+// Optional, in your FirebaseMessagingService: it arrived while the app is open
+override fun onMessageReceived(message: RemoteMessage) {
+    beams.delivered(message.data["amarwave_report"])
+}
+```
+
+These two work in the background, so you can call them from any thread.
 
 ## Configuration
 

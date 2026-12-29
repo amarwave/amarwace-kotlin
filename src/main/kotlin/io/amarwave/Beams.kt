@@ -1,9 +1,12 @@
 package io.amarwave
 
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -88,6 +91,20 @@ class Beams internal constructor(
         if (need().userId != null) change("user") { JSONObject().put("user_id", "") }
     }
 
+    /**
+     * Tell AmarWave that somebody opened a notification, for the report in the dashboard.
+     * Pass `intent.getStringExtra("amarwave_report")` of the activity that the tap started.
+     * It works in the background, so you can call it from any thread. It never throws, and
+     * does nothing with null.
+     */
+    fun opened(report: String?) = report(report, "opened")
+
+    /**
+     * Tell AmarWave that a notification arrived. Call it in `onMessageReceived` with
+     * `message.data["amarwave_report"]`. Android calls that only while your app is open.
+     */
+    fun delivered(report: String?) = report(report, "delivered")
+
     /** Stop notifications and forget this device. */
     @Synchronized
     fun stop() {
@@ -101,6 +118,21 @@ class Beams internal constructor(
     }
 
     // ── Internal ──────────────────────────────────────────────────────────────
+
+    private fun report(report: String?, event: String) {
+        if (report.isNullOrEmpty()) return
+        val body = JSONObject().put("app_key", appKey).put("report", report).put("event", event)
+        val req = try {
+            Request.Builder().url("$apiBase/api/v1/beams/browser/reports")
+                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        } catch (_: IllegalArgumentException) {
+            return
+        }
+        http.newCall(req).enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) = response.close()
+            override fun onFailure(call: Call, e: IOException) {} // offline: a report is not worth an error
+        })
+    }
 
     private fun save(saved: Saved?, fcmToken: String): Saved {
         val body = JSONObject().put("fcm_token", fcmToken).put("platform", "android")

@@ -8,6 +8,8 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import java.net.InetSocketAddress
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /** Runs against a small copy of the server on this computer. */
 class BeamsTest {
@@ -15,6 +17,7 @@ class BeamsTest {
     private val devices = mutableMapOf<String, JSONObject>()
     private var next = 1
     private var calls = 0
+    private val reports = LinkedBlockingQueue<String>()
     private lateinit var server: HttpServer
 
     private val storage = object : BeamsStorage {
@@ -51,6 +54,10 @@ class BeamsTest {
             return 200 to JSONObject().put("auth", "KEY:${req["device_id"]}|${req["user_id"]}")
         }
         assertEquals("KEY", req["app_key"])
+        if (path == "/api/v1/beams/browser/reports") {
+            reports.add("${req["report"]} ${req["event"]}")
+            return 200 to JSONObject()
+        }
         val parts = path.removePrefix("/api/v1/beams/browser/devices").split("/")
         if (parts.size == 1) {
             val known = devices[req.optString("device_id")]?.takeIf { it["token"] == req.optString("token") }
@@ -132,6 +139,21 @@ class BeamsTest {
         again.stop()
         assertNull(again.state)
         assertTrue(devices.isEmpty())
+        aw.shutdown()
+    }
+
+    @Test
+    fun `reports what was opened and what arrived`() {
+        val aw = AmarWave(AmarWaveConfig(appKey = "KEY", apiHost = "127.0.0.1", apiPort = server.address.port))
+        val beams = aw.beams(storage)
+        beams.opened(null)
+        beams.opened("")
+        beams.opened("c1")
+        assertEquals("c1 opened", reports.poll(5, TimeUnit.SECONDS))
+        beams.delivered("c2")
+        assertEquals("c2 delivered", reports.poll(5, TimeUnit.SECONDS))
+        assertTrue(reports.isEmpty())
+        AmarWave(AmarWaveConfig(appKey = "KEY", apiHost = "127.0.0.1", apiPort = 1)).beams(storage).opened("c3") // nobody there
         aw.shutdown()
     }
 }
