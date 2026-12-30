@@ -12,6 +12,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
+import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -29,7 +30,8 @@ class NetworkTest {
 
     /** [dead]: connections that are open but never answer. [silent]: tries that get no answer at all. */
     private inner class Server(
-        port: Int = 0,
+        // Chosen here: with port 0 MockWebServer does not let a second server use the port again on Linux.
+        port: Int = ServerSocket(0).use { it.localPort },
         val dead: (Int) -> Boolean = { false },
         val silent: (Int) -> Boolean = { false },
         val auth: (Int) -> MockResponse = { MockResponse() },
