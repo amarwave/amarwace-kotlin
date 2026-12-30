@@ -4,6 +4,7 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
@@ -43,7 +44,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         private set
 
     /** Socket ID assigned by the server. Null when disconnected. */
-    var socketId: String? = null
+    @Volatile var socketId: String? = null
         private set
 
     /** The signed-in user. See [signin]. */
@@ -52,6 +53,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     // ── Internal ──────────────────────────────────────────────────────────────
 
     @Volatile private var signinWanted = false
+    @Volatile private var signingIn: String? = null
 
     private val log = Logger.getLogger("AmarWave")
 
@@ -60,15 +62,29 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         .connectTimeout(10, TimeUnit.SECONDS)
         .build()
 
+    /** For requests, which must not hang on a bad network. */
+    private val calls: OkHttpClient = http.newBuilder()
+        .callTimeout(config.connectTimeout, TimeUnit.MILLISECONDS)
+        .build()
+
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "amarwave-scheduler").also { it.isDaemon = true }
     }
 
-    private var webSocket: WebSocket? = null
+    /** Asks the app's own server, which can take long and must not hold up the timers. */
+    private val work: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "amarwave-work").also { it.isDaemon = true }
+    }
+
+    /** Guards [webSocket], which tells an old socket from the current one. */
+    private val socketLock = Any()
+    @Volatile private var webSocket: WebSocket? = null
     private val channels = ConcurrentHashMap<String, Channel>()
     private val retries  = AtomicInteger(0)
 
-    @Volatile private var intentionalClose = false
+    /** [connect] was called, and nobody disconnected since. */
+    @Volatile private var wanted = false
+    @Volatile private var connectTimer:  ScheduledFuture<*>? = null
     @Volatile private var activityTimer: ScheduledFuture<*>? = null
     @Volatile private var pongTimer:     ScheduledFuture<*>? = null
     @Volatile private var reconnectTimer: ScheduledFuture<*>? = null
@@ -103,8 +119,28 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
      */
     fun connect(): AmarWave {
         if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) return this
-        intentionalClose = false
+        forgetSocket()?.cancel()
+        clearTimers()
+        wanted = true
+        retries.set(0)
         openSocket()
+        return this
+    }
+
+    /**
+     * See now whether the connection still works, and connect again if not. Call it
+     * when the app is opened again and when the network changed, so that nobody has
+     * to wait for the next try.
+     */
+    fun checkConnection(): AmarWave {
+        if (!wanted) return this
+        if (webSocket == null) {
+            clearTimers()
+            retries.set(0)
+            openSocket()
+        } else if (state == ConnectionState.CONNECTED && pongTimer == null) {
+            ping()
+        }
         return this
     }
 
@@ -113,10 +149,10 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
      * Returns `this` for chaining.
      */
     fun disconnect(): AmarWave {
-        intentionalClose = true
-        clearTimers()
-        webSocket?.close(1000, "user")
-        setState(ConnectionState.DISCONNECTED)
+        wanted = false
+        val ws = forgetSocket()
+        closed(0)
+        ws?.close(1000, "user")
         return this
     }
 
@@ -131,7 +167,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         val ch = Channel(channelName, this)
         channels[channelName] = ch
         if (state == ConnectionState.CONNECTED) {
-            doSubscribe(ch)
+            work.submit { doSubscribe(ch) } // may ask the app's own server
         } else {
             connect()
         }
@@ -167,7 +203,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     fun signin(): AmarWave {
         signinWanted = true
         if (state != ConnectionState.CONNECTED) connect()
-        else if (user.id == null) scheduler.submit { doSignin() }
+        else if (user.id == null) work.submit { doSignin() }
         return this
     }
 
@@ -191,7 +227,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                 .url("$resolvedApiBase/api/v1/trigger")
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
-            http.newCall(req).execute().use { it.isSuccessful }
+            calls.newCall(req).execute().use { it.isSuccessful }
         } catch (e: Exception) {
             log.warning("[AmarWave] publish error: ${e.message}")
             false
@@ -218,13 +254,40 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     }
 
     private fun openSocket() {
+        if (webSocket != null) return
         setState(ConnectionState.CONNECTING)
         val req = Request.Builder()
             .url(buildWsUrl())
             .addHeader("Origin",     "https://amarwave.com")
             .addHeader("User-Agent", "AmarWave-Kotlin/1.0")
             .build()
-        webSocket = http.newWebSocket(req, listener)
+        val ws = synchronized(socketLock) {
+            // Another thread was faster, or a listener called disconnect().
+            if (webSocket != null || !wanted) return
+            http.newWebSocket(req, listener).also { webSocket = it }
+        }
+        connectTimer = scheduler.schedule({
+            if (socketId != null || !isCurrent(ws)) return@schedule
+            val error = SocketTimeoutException("Connecting took too long")
+            emit("error", error)
+            connection.fireError(error)
+            drop(ws)
+        }, config.connectTimeout, TimeUnit.MILLISECONDS)
+    }
+
+    /** A socket that was given up can still report something later. */
+    private fun isCurrent(ws: WebSocket) = synchronized(socketLock) { ws === webSocket }
+
+    /** Takes the socket away, so that only one caller handles its end. */
+    private fun forgetSocket(only: WebSocket? = null): WebSocket? = synchronized(socketLock) {
+        webSocket?.takeIf { only == null || it === only }?.also { webSocket = null }
+    }
+
+    /** Ends the connection without waiting for an answer, which a dead one never gives. */
+    private fun drop(ws: WebSocket) {
+        if (forgetSocket(ws) == null) return
+        closed(0)
+        ws.cancel()
     }
 
     private val listener = object : WebSocketListener() {
@@ -234,15 +297,18 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         }
 
         override fun onMessage(ws: WebSocket, text: String) {
+            if (!isCurrent(ws)) return
+            clearPongTimer() // any message shows that the connection works
             resetActivityTimer()
             handleRawMessage(text)
         }
 
         override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+            if (forgetSocket(ws) == null) return
             log.warning("[AmarWave] WS failure: ${t.message}")
             emit("error", t)
             connection.fireError(t)
-            onClose(0)
+            closed(0)
         }
 
         // Without an answer to the server's close, OkHttp never calls onClosed.
@@ -252,7 +318,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
 
         override fun onClosed(ws: WebSocket, code: Int, reason: String) {
             log.fine("[AmarWave] WS closed: $code $reason")
-            onClose(code)
+            if (forgetSocket(ws) != null) closed(code)
         }
     }
 
@@ -272,13 +338,14 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                 val dataObj = data as? Map<*, *>
                 socketId    = dataObj?.get("socket_id") as? String
                 retries.set(0)
+                connectTimer?.cancel(false)
                 setState(ConnectionState.CONNECTED)
                 log.info("[AmarWave] Connected — socket_id=$socketId")
                 // Reset flags on the WS thread, then dispatch doSubscribe (which may
-                // make a blocking HTTP call for server-side auth) to the scheduler so
+                // make a blocking HTTP call for server-side auth) to another thread so
                 // we never block OkHttp's internal WebSocket listener thread.
                 val pending = channels.values.map { it.also { ch -> ch.subscribed = false } }
-                scheduler.submit {
+                work.submit {
                     pending.forEach { doSubscribe(it) }
                     if (signinWanted) doSignin()
                 }
@@ -304,7 +371,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
 
             "amarwave:disconnected" -> {
                 // The server closed the connections of this user: do not come back.
-                if (((data as? Map<*, *>)?.get("code") as? Number)?.toInt() == USER_DISCONNECTED) intentionalClose = true
+                if (((data as? Map<*, *>)?.get("code") as? Number)?.toInt() == USER_DISCONNECTED) wanted = false
                 emit(event, mapOf("channel" to channel, "data" to data))
             }
 
@@ -319,9 +386,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                 connection.fireError(RuntimeException(msg))
             }
 
-            "amarwave:pong" -> {
-                clearPongTimer()
-            }
+            "amarwave:pong" -> Unit
 
             "amarwave_internal:subscription_succeeded" -> {
                 channelOf(channel)?.let { ch ->
@@ -330,7 +395,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                     ch.setMembers(data)
                     ch.fireEvent("subscribed", data)
                     // flushQueue makes blocking HTTP publish calls — dispatch off WS thread
-                    scheduler.submit { ch.flushQueue() }
+                    work.submit { ch.flushQueue() }
                     log.info("[AmarWave] Subscribed → $channel")
                 }
             }
@@ -378,22 +443,22 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
 
     // ── User sign-in ──────────────────────────────────────────────────────────
 
-    private fun doSignin() {
+    private fun doSignin(tries: Int = 0) {
         val socket = socketId ?: return
-        try {
-            val signed = askServer(config.userAuthEndpoint, JSONObject().put("socket_id", socket))
-            if (socket != socketId) return // connected again meanwhile
+        if (tries == 0 && signingIn == socket) return
+        signingIn = socket
+        ask(config.userAuthEndpoint, JSONObject().put("socket_id", socket), socket, tries, { signinWanted },
+            { user.emit("error", it) }, { doSignin(tries + 1) }, { signingIn = null }) { signed ->
             rawSend(mapOf("event" to "amarwave:signin", "data" to mapOf(
                 "auth" to signed.getString("auth"), "user_data" to signed.getString("user_data"))))
-        } catch (e: Exception) {
-            if (socket == socketId) user.emit("error", e.message)
         }
     }
 
     // ── Subscribe ─────────────────────────────────────────────────────────────
 
-    internal fun doSubscribe(ch: Channel) {
+    internal fun doSubscribe(ch: Channel, tries: Int = 0) {
         val name = ch.name
+        val socket = socketId ?: return
         val data = mutableMapOf<String, Any>("channel" to name)
 
         try {
@@ -415,14 +480,22 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                 }
                 // ── Server-side auth (no appSecret — call authEndpoint) ──────
                 name.startsWith("private-") || name.startsWith("presence-") -> {
-                    serverAuth(ch, data)
+                    ask(config.authEndpoint, JSONObject().put("socket_id", socket).put("channel_name", name), socket, tries,
+                        { channels[name] === ch }, { ch.fireEvent("error", it) }, { doSubscribe(ch, tries + 1) }) { signed ->
+                        signed.keys().forEach { key -> data[key] = signed.get(key) }
+                        sendSubscribe(ch, data)
+                    }
+                    return
                 }
             }
         } catch (e: Exception) {
             ch.fireEvent("error", e.message)
             return
         }
+        sendSubscribe(ch, data)
+    }
 
+    private fun sendSubscribe(ch: Channel, data: MutableMap<String, Any>) {
         // After a reconnect the server first sends what this channel missed.
         ch.lastEventId?.let { data["last_event_id"] = it }
         (data["channel_data"] as? String)?.let { ch.setMe(parseData(it)) }
@@ -435,53 +508,63 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     }
 
     /**
-     * Call [AmarWaveConfig.authEndpoint] with `{socket_id, channel_name}` and
-     * merge the response fields (e.g. `auth`, `channel_data`) into [data].
+     * Asks the app's own server for a signature and gives it to [signed]. On a bad
+     * network it calls [again] a little later, as long as the connection is the same
+     * and [needed]. A refusal is final. [failed] hears about the first problem and
+     * about a refusal, and [end] is called when nothing more is tried.
      *
-     * The server must return JSON like:
-     *   `{"auth":"<appKey>:<hmac_sha256_hex>"}`
-     *
-     * For presence channels it should also include:
-     *   `{"auth":"...","channel_data":"{\"user_id\":\"...\",\"user_info\":{}}"}`
-     *
-     * @throws Exception if the auth endpoint returns a non-2xx response.
+     * The server answers `{"auth":"<appKey>:<hmac_sha256_hex>"}`, for presence
+     * channels with `"channel_data":"{\"user_id\":\"...\",\"user_info\":{}}"` too.
      */
-    private fun serverAuth(ch: Channel, data: MutableMap<String, Any>) {
-        val respJson = askServer(config.authEndpoint, JSONObject()
-            .put("socket_id",    socketId)
-            .put("channel_name", ch.name))
-        respJson.keys().forEach { key -> data[key] = respJson.get(key) }
-    }
-
-    /** Asks the app's own server for a signature. */
-    private fun askServer(url: String, body: JSONObject): JSONObject {
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .addHeader("Content-Type", "application/json")
-
-        config.authHeaders.forEach { (k, v) -> reqBuilder.addHeader(k, v) }
-
-        val respBody = http.newCall(reqBuilder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw Exception("Auth endpoint returned ${resp.code}")
+    private fun ask(
+        url: String, body: JSONObject, socket: String, tries: Int, needed: () -> Boolean,
+        failed: (String) -> Unit, again: () -> Unit, end: () -> Unit = {}, signed: (JSONObject) -> Unit,
+    ) {
+        fun same() = socket == socketId && needed()
+        if (!same()) return end()
+        var refused = false
+        val answer = try {
+            val req = Request.Builder().url(url)
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .addHeader("Content-Type", "application/json")
+            config.authHeaders.forEach { (k, v) -> req.addHeader(k, v) }
+            calls.newCall(req.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    refused = resp.code < 500 && resp.code != 408 && resp.code != 429
+                    throw Exception("Auth endpoint returned ${resp.code}")
+                }
+                JSONObject(resp.body?.string().orEmpty())
             }
-            resp.body?.string() ?: throw Exception("Empty auth response")
+        } catch (e: Exception) {
+            // A wrong address never gets better.
+            if (e is IllegalArgumentException) refused = true
+            if (!same()) return end()
+            val message = e.message ?: "Auth request failed"
+            if (tries == 0 || refused) failed(message)
+            if (refused) return end()
+            log.warning("[AmarWave] $message, trying again")
+            work.schedule(again, delay(tries), TimeUnit.MILLISECONDS)
+            return
         }
-        return JSONObject(respBody)
+        if (same()) signed(answer) // otherwise connected again meanwhile
+        end()
     }
 
     // ── Timers ────────────────────────────────────────────────────────────────
 
     private fun resetActivityTimer() {
         clearActivityTimer()
-        activityTimer = scheduler.schedule({
-            rawSend(mapOf("event" to "amarwave:ping", "data" to emptyMap<String, Any>()))
-            pongTimer = scheduler.schedule({
-                log.warning("[AmarWave] Pong timeout — reconnecting")
-                webSocket?.close(1001, "pong timeout")
-            }, config.pongTimeout, TimeUnit.MILLISECONDS)
-        }, config.activityTimeout, TimeUnit.MILLISECONDS)
+        activityTimer = scheduler.schedule({ ping() }, config.activityTimeout, TimeUnit.MILLISECONDS)
+    }
+
+    private fun ping() {
+        val ws = webSocket ?: return
+        clearPongTimer()
+        pongTimer = scheduler.schedule({
+            log.warning("[AmarWave] Pong timeout — reconnecting")
+            drop(ws)
+        }, config.pongTimeout, TimeUnit.MILLISECONDS)
+        rawSend(mapOf("event" to "amarwave:ping", "data" to emptyMap<String, Any>()))
     }
 
     private fun clearActivityTimer() {
@@ -495,6 +578,8 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     }
 
     private fun clearTimers() {
+        connectTimer?.cancel(false)
+        connectTimer = null
         clearActivityTimer()
         clearPongTimer()
         reconnectTimer?.cancel(false)
@@ -503,28 +588,29 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
 
     // ── Reconnect ─────────────────────────────────────────────────────────────
 
-    private fun onClose(code: Int) {
+    /** After [forgetSocket]. */
+    private fun closed(code: Int) {
         clearTimers()
         socketId = null
         user.left()
-        if (code == USER_DISCONNECTED) intentionalClose = true
         channels.values.forEach { it.subscribed = false; it.subscriptionCount = null }
-        if (intentionalClose) {
-            setState(ConnectionState.DISCONNECTED)
-            return
+        if (code == USER_DISCONNECTED) wanted = false
+        if (wanted) {
+            if (config.maxRetries > 0 && retries.get() >= config.maxRetries) {
+                log.warning("[AmarWave] Max reconnect attempts reached")
+            } else {
+                val delay = delay(retries.getAndIncrement())
+                log.info("[AmarWave] Reconnecting in ${delay}ms (attempt ${retries.get()})…")
+                reconnectTimer = scheduler.schedule({ openSocket() }, delay, TimeUnit.MILLISECONDS)
+            }
         }
-        setState(ConnectionState.DISCONNECTED)
-        val maxRetries = config.maxRetries
-        if (maxRetries > 0 && retries.get() >= maxRetries) {
-            log.warning("[AmarWave] Max reconnect attempts reached")
-            return
-        }
-        val delay = minOf(
-            config.reconnectDelay * (1L shl retries.getAndIncrement()),
-            config.maxReconnectDelay
-        )
-        log.info("[AmarWave] Reconnecting in ${delay}ms (attempt ${retries.get()})…")
-        reconnectTimer = scheduler.schedule({ openSocket() }, delay, TimeUnit.MILLISECONDS)
+        setState(ConnectionState.DISCONNECTED) // last, because a listener may call connect()
+    }
+
+    /** Doubles with each try. Partly random, so that not everybody comes back at the same moment. */
+    private fun delay(tries: Int): Long {
+        val delay = minOf(config.reconnectDelay shl minOf(tries, 20), config.maxReconnectDelay)
+        return (delay * (0.5 + Math.random() / 2)).toLong()
     }
 
     // ── Utilities ─────────────────────────────────────────────────────────────
@@ -549,6 +635,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     fun shutdown() {
         disconnect()
         scheduler.shutdown()
+        work.shutdownNow()
         http.dispatcher.executorService.shutdown()
         http.connectionPool.evictAll()
     }

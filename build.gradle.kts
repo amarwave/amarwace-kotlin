@@ -5,7 +5,7 @@ plugins {
 }
 
 group   = "com.github.amarwave"
-version = "1.5.0"
+version = "1.6.0"
 
 repositories {
     mavenCentral()
@@ -22,6 +22,7 @@ dependencies {
     // Tests
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
 
 java {

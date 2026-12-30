@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.5.0")
+    implementation("com.github.amarwave:amarwace-kotlin:1.6.0")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.5.0'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.6.0'
 }
 ```
 
@@ -240,9 +240,34 @@ val aw = AmarWave(AmarWaveConfig(
     appKey          = "KEY",
     reconnectDelay  = 1_000L,   // 1s initial delay
     maxReconnectDelay = 30_000L, // 30s max
-    maxRetries      = 5,        // 0 = unlimited
+    maxRetries      = 0,        // never give up (default)
 ))
 ```
+
+---
+
+## Bad network
+
+After a lost connection the package connects again by itself and never gives up. The wait grows from 1 to 30 seconds and is partly random. Then it subscribes again, signs the user in again and gets the events it missed. A dead connection is noticed after about 40 seconds.
+
+This package is plain Kotlin, so it does not see your app. Tell it when the app is opened again and when the network changed, and it comes back at once:
+
+```kotlin
+// In your Application class. Needs androidx.lifecycle:lifecycle-process
+ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+    override fun onStart(owner: LifecycleOwner) { aw.checkConnection() }
+})
+
+// Needs the permission ACCESS_NETWORK_STATE and Android 7 or newer
+getSystemService(ConnectivityManager::class.java)
+    .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { aw.checkConnection() }
+    })
+```
+
+A phone may stop the connection of an app in the background. No package can prevent that. The app gets what it missed when it is opened again; use [Beams](#beams-push-notifications) for messages that must arrive while it is closed.
+
+A channel or `aw.user` gets `error` when your auth endpoint cannot be reached; the package asks again. Only a refusal, such as 403, is final.
 
 ---
 
@@ -307,8 +332,10 @@ These two work in the background, so you can call them from any thread.
 | `authEndpoint` | String | `/broadcasting/auth` | Server auth endpoint |
 | `reconnectDelay` | Long | 1000 | Initial reconnect delay (ms) |
 | `maxReconnectDelay` | Long | 30000 | Max reconnect delay (ms) |
-| `maxRetries` | Int | 5 | Max reconnect attempts (0 = unlimited) |
-| `activityTimeout` | Long | 120000 | Inactivity timeout before ping (ms) |
+| `maxRetries` | Int | 0 | Max reconnect attempts. 0 never gives up |
+| `activityTimeout` | Long | 25000 | Inactivity timeout before ping (ms) |
+| `pongTimeout` | Long | 15000 | Connect again if the ping gets no answer in this time (ms) |
+| `connectTimeout` | Long | 20000 | How long connecting, or one request to your auth endpoint, may take (ms) |
 
 ## Local development
 

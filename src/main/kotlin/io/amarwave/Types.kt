@@ -36,14 +36,16 @@ data class AmarWaveConfig(
     val reconnectDelay: Long = 1_000L,
     /** Maximum reconnect delay in ms. */
     val maxReconnectDelay: Long = 30_000L,
-    /** Maximum reconnect attempts. 0 = unlimited. */
-    val maxRetries: Int = 5,
+    /** Maximum reconnect attempts. 0 never gives up. */
+    val maxRetries: Int = 0,
     /** Inactivity timeout before a ping is sent (ms). */
-    val activityTimeout: Long = 120_000L,
+    val activityTimeout: Long = 25_000L,
     /** Time to wait for a pong before reconnecting (ms). */
-    val pongTimeout: Long = 30_000L,
+    val pongTimeout: Long = 15_000L,
     /** Full address on your server that confirms the user for [AmarWave.signin]. Uses [authHeaders]. */
     val userAuthEndpoint: String = "/broadcasting/user-auth",
+    /** How long connecting may take before it is tried again (ms). Also for one request to your auth endpoints. */
+    val connectTimeout: Long = 20_000L,
 )
 
 /** 10.x.x.x, 127.x.x.x, 172.16.x.x to 172.31.x.x and 192.168.x.x */
