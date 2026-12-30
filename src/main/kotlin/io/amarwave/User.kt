@@ -1,6 +1,37 @@
 package io.amarwave
 
+import org.json.JSONArray
+
 internal const val USER_CHANNEL = "#server-to-user-"
+
+/**
+ * The users that the signed-in user may watch, as `aw.user.watchlist`. Your server
+ * gives their IDs in `watchlist` when it confirms the user.
+ *
+ * - "online": these users came online. Also sent after the sign-in, for those who are.
+ * - "offline": these users went offline, or were not online at the sign-in.
+ *
+ * ```kotlin
+ * aw.user.watchlist.bind("online") { ids -> println(ids) }
+ * ```
+ */
+class Watchlist internal constructor() : EventEmitter() {
+
+    /** IDs of the watched users that are online now. Empty when disconnected. */
+    @Volatile var online: Set<String> = emptySet()
+        internal set
+
+    internal fun changed(events: JSONArray) {
+        for (i in 0 until events.length()) {
+            val event = events.getJSONObject(i)
+            val name  = event.getString("name")
+            val list  = event.getJSONArray("user_ids")
+            val ids   = List(list.length()) { list.getString(it) }
+            online = if (name == "online") online + ids else online - ids.toSet()
+            emit(name, ids)
+        }
+    }
+}
 
 /**
  * The signed-in user, as [AmarWave.user]. Bind the events here that your server
@@ -15,6 +46,9 @@ internal const val USER_CHANNEL = "#server-to-user-"
  * ```
  */
 class User internal constructor() : EventEmitter() {
+
+    /** Who is online of the users your server put into the `watchlist`. */
+    val watchlist = Watchlist()
 
     /** ID of the signed-in user. Null before the sign-in and when disconnected. */
     @Volatile var id: String? = null
@@ -45,6 +79,7 @@ class User internal constructor() : EventEmitter() {
     internal fun left() {
         id   = null
         data = null
+        watchlist.online = emptySet()
         channel?.subscribed = false
     }
 }

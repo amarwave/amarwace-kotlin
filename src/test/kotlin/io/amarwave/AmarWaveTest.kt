@@ -356,6 +356,27 @@ class AmarWaveTest {
         aw.shutdown()
     }
 
+    @Test
+    fun `live subscriber count and who is online`() {
+        val aw = AmarWave(AmarWaveConfig("k"))
+        val server = AmarWave::class.java.getDeclaredMethod("handleRawMessage", String::class.java).apply { isAccessible = true }
+        val got = mutableListOf<String>()
+        aw.user.watchlist.bindGlobal { event, ids -> got.add("$event $ids") }
+        server.invoke(aw, """{"event":"amarwave_internal:watchlist_events","data":"{\"events\":[{\"name\":\"online\",\"user_ids\":[\"1\",\"2\"]},{\"name\":\"offline\",\"user_ids\":[\"1\",\"3\"]}]}"}""")
+        assertEquals(listOf("online [1, 2]", "offline [1, 3]"), got)
+        assertEquals(setOf("2"), aw.user.watchlist.online)
+
+        val news = Channel("news", aw).apply { bind("subscription_count") { got.add("count $it") } }
+        val channels = AmarWave::class.java.getDeclaredField("channels").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (channels.get(aw) as MutableMap<String, Channel>)["news"] = news
+        assertNull(news.subscriptionCount)
+        server.invoke(aw, """{"event":"amarwave_internal:subscription_count","channel":"news","data":"{\"subscription_count\":125}"}""")
+        assertEquals("count 125", got.last())
+        assertEquals(125, news.subscriptionCount)
+        aw.shutdown()
+    }
+
     // ── TLS ───────────────────────────────────────────────────────────────────
 
     @Test

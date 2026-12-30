@@ -289,6 +289,17 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
                 (parseData(signed) as? Map<*, *>)?.let { doSubscribe(user.signedIn(it, this)) }
             }
 
+            "amarwave_internal:watchlist_events" ->
+                ((data as? Map<*, *>)?.get("events") as? org.json.JSONArray)?.let { user.watchlist.changed(it) }
+
+            "amarwave_internal:subscription_count" -> {
+                val count = ((data as? Map<*, *>)?.get("subscription_count") as? Number)?.toInt()
+                channelOf(channel)?.let {
+                    it.subscriptionCount = count
+                    it.fireEvent("subscription_count", count)
+                }
+            }
+
             "amarwave:cache_miss" -> channelOf(channel)?.fireEvent("cache_miss", null)
 
             "amarwave:disconnected" -> {
@@ -497,7 +508,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
         socketId = null
         user.left()
         if (code == USER_DISCONNECTED) intentionalClose = true
-        channels.values.forEach { it.subscribed = false }
+        channels.values.forEach { it.subscribed = false; it.subscriptionCount = null }
         if (intentionalClose) {
             setState(ConnectionState.DISCONNECTED)
             return

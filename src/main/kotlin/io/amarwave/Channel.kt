@@ -23,6 +23,13 @@ class Channel internal constructor(
     private val aw: AmarWave,
 ) : EventEmitter() {
 
+    /**
+     * How many connections are on this channel now. Null until the server tells it,
+     * which needs "Live subscriber count" in the settings of your app.
+     */
+    @Volatile var subscriptionCount: Int? = null
+        internal set
+
     /** True once the server confirms subscription. */
     @Volatile var subscribed: Boolean = false
         internal set

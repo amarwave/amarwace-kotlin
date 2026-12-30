@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.4.0")
+    implementation("com.github.amarwave:amarwace-kotlin:1.5.0")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.4.0'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.5.0'
 }
 ```
 
@@ -163,6 +163,29 @@ aw.signin()
 The sign-in uses `userAuthEndpoint` in `AmarWaveConfig`, a full address on your server, with `authHeaders`. Your server answers with `{"auth": "...", "user_data": "..."}`; the AmarWave server packages make this for you with `authenticateUser`. See [Users](https://amarwave.com/docs/users).
 
 After a reconnect the package signs in again and gets the events it missed. Use `aw.connect()` to come back after your server disconnected the user.
+
+### Online status
+
+Your server gives the IDs of up to 100 users in `watchlist` when it confirms the sign-in. The app first learns who of them is online, then every change.
+
+```kotlin
+aw.user.watchlist.bind("online") { ids -> println("Online: $ids") }
+aw.user.watchlist.bind("offline") { ids -> println("Offline: $ids") }
+aw.signin()
+```
+
+`aw.user.watchlist.online` has the IDs that are online now. See [Online Status](https://amarwave.com/docs/online-status).
+
+### Live subscriber count
+
+Turn on "Live subscriber count" in the settings of your app.
+
+```kotlin
+val live = aw.subscribe("live-match")
+live.bind("subscription_count") { count -> println("$count watching now") }
+```
+
+It counts connections and works on all channels except presence channels. See [Live Subscriber Count](https://amarwave.com/docs/live-count).
 
 ### Cache channels
 
