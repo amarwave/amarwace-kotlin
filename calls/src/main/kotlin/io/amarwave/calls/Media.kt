@@ -79,8 +79,8 @@ internal interface MediaRoom {
 
 /**
  * LiveKit puts the start of the encryption into the first packets, and they get bigger than 512
- * bytes. The media server closes a TCP connection that starts so, and sometimes does not answer
- * over UDP either (github.com/livekit/livekit/issues/5423). WebRTC takes the last settings.
+ * bytes. The media server closes a TCP connection that starts so, and in a network without UDP
+ * no call connects (github.com/livekit/livekit/issues/5423). WebRTC takes the last settings.
  */
 private fun smallFirstPacket(context: Context) {
     LiveKit.init(context)

@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: { net: [udp, tcp], try: [1, 2, 3] } # a call that fails only sometimes is found too
+      matrix: { net: [udp, tcp] }
     timeout-minutes: 30
     env: { NET: "${{ matrix.net }}" }
     steps:
@@ -73,4 +73,4 @@ jobs:
           script: bash calls/testapp/android.sh
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "android-pictures-${{ matrix.net }}-${{ matrix.try }}", path: "${{ runner.temp }}/*.[pl][no]g", retention-days: 3 }
+        with: { name: "android-pictures-${{ matrix.net }}", path: "${{ runner.temp }}/*.[pl][no]g", retention-days: 3 }

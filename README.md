@@ -32,14 +32,14 @@ dependencyResolutionManagement {
 **build.gradle.kts**
 ```kotlin
 dependencies {
-    implementation("com.github.amarwave:amarwace-kotlin:1.6.0")
+    implementation("com.github.amarwave:amarwace-kotlin:1.7.0")
 }
 ```
 
 **build.gradle (Groovy)**
 ```groovy
 dependencies {
-    implementation 'com.github.amarwave:amarwace-kotlin:1.6.0'
+    implementation 'com.github.amarwave:amarwace-kotlin:1.7.0'
 }
 ```
 
