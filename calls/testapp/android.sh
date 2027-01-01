@@ -19,9 +19,11 @@ tap() { # the button with this text
   done; echo "NO BUTTON $1"; return 1
 }
 push() { adb shell "am broadcast -a com.google.android.c2dm.intent.RECEIVE -n $id/io.amarwave.calls.CallPush --es amarwave_call '$1'" > /dev/null; }
+close() { for _ in $(seq 15); do adb shell am kill $id; sleep 1; adb shell pidof $id > /dev/null || return 0; done; }
 bad=0; ok() { if "${@:2}"; then echo "PASS $1"; else echo "FAIL $1"; bad=1; fi; }
 
 adb root > /dev/null; sleep 3; adb wait-for-device
+adb shell settings put global hide_error_dialogs 1 # of the slow launcher
 adb logcat -c; adb install -g calltest.apk
 adb shell cmd deviceidle whitelist +$id > /dev/null
 echo '── the app calls and is called'
@@ -37,7 +39,7 @@ ok 'the service is gone after the call' bash -c "! adb shell dumpsys activity se
 
 echo '── rings while the app is closed, over the lock screen'
 post /mode '{"mode":"wait"}'
-adb shell input keyevent HOME; sleep 1; adb shell am kill $id; sleep 1
+adb shell input keyevent HOME; close
 ok 'the app is closed' bash -c "! adb shell pidof $id"
 adb shell input keyevent POWER; sleep 2
 push '{"id":"c1","video":false,"by":"sara","user":"ali","key":"PUSHKEY","version":1,"seconds":45}'
@@ -55,10 +57,10 @@ adb shell am task remove "$task" 2>/dev/null || adb shell am stack remove "$task
 ok 'AmarWave hears that the user left' until_ 'server: leave c1 ali' 15
 
 echo '── declined without opening the app'
-sleep 2; adb shell am kill $id; adb shell input keyevent HOME
+adb shell input keyevent HOME; close
 push '{"id":"c2","video":true,"by":"sara","user":"ali","key":"PUSHKEY","version":1,"seconds":45}'
-sleep 3; shot heads-up
-tap Decline
+sleep 3; shot heads-up; adb shell cmd statusbar expand-notifications; sleep 1
+tap Decline; adb shell cmd statusbar collapse
 ok 'declined' until_ 'server: reject c2 ali PUSHKEY' 15
 push '{"id":"c3","video":false,"by":"sara","user":"ali","key":"PUSHKEY","version":1,"seconds":45}'; sleep 2
 adb shell dumpsys notification | grep -c "pkg=$id" | sed 's/^/notifications while ringing: /'
@@ -73,8 +75,10 @@ tap 'While using the app'
 ok 'the user allowed it' until_ '^started, mode ask, allowed true' 20
 
 cat server.log
-for line in 'connected: connected, camera true, loudspeaker true' 'muted true' 'muted false' 'loudspeaker false' 'front camera false' 'camera false' \
+for line in 'connected: connected, camera true, loudspeaker true' 'muted true' 'muted false' 'front camera false' 'camera false' \
   'after the background: connected, camera true' 'incoming x1: incoming' 'done'; do ok "$line" grep -qx "$line" server.log; done
+adb shell dumpsys audio | grep -qi earpiece && ok 'the small speaker' grep -qx 'loudspeaker false' server.log
+ok 'muted at once' bash -c "grep '^muted' server.log | head -2 | tr '\n' ' ' | grep -qx 'muted true muted false '"
 ok 'pictures arrive, also after the background' [ "$(count '^pictures of sara: many')" = 2 ]
 ok 'no error' [ "$(count FAILED)" = 0 ]
 adb logcat -d | grep -E "E AndroidRuntime|FATAL|AmarWave|CallService|I flutter" | cut -c1-400 | tail -80
