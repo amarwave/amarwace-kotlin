@@ -15,9 +15,11 @@ import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.TrackPublication
 import io.livekit.android.room.track.VideoPreset169
+import io.livekit.android.room.track.VideoQuality
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,20 +66,31 @@ internal interface MediaRoom {
     fun picture(user: String): VideoTrack?
     fun prepare(view: TextureViewRenderer)
 
+    /** [box] on the screen shows [user] in this size, or with 0 no more. */
+    fun size(user: String, box: Any, width: Int, height: Int)
+
+    /** Are the pictures of the others needed? */
+    fun watch(on: Boolean)
+
     /** Everything off. */
     fun close()
 }
 
 internal class LiveKitRoom(context: Context, private val scope: CoroutineScope) : MediaRoom {
     private val sound = AudioSwitchHandler(context).apply { loggingEnabled = false }
+
+    // Not adaptiveStream: it pauses WebRTC while pictures still arrive, and then a picture
+    // sometimes stays empty for the rest of the call. size() and watch() do the same work.
     private val room = LiveKit.create(
         context,
-        RoomOptions(adaptiveStream = true, dynacast = true),
+        RoomOptions(adaptiveStream = false, dynacast = true),
         LiveKitOverrides(audioOptions = AudioOptions(audioHandler = sound)),
     )
     private val own = mutableListOf<Track>()
     private var closed = false
     private var listening: Job? = null
+    private val boxes = HashMap<Any, Pair<String, Track.Dimensions>>()
+    private var watching = true
 
     override suspend fun open(front: Boolean?) {
         val me = room.localParticipant
@@ -97,6 +110,11 @@ internal class LiveKitRoom(context: Context, private val scope: CoroutineScope) 
     override suspend fun connect(pass: CallPass, news: MediaNews) {
         listening = scope.launch {
             room.events.collect { event ->
+                when (event) {
+                    is RoomEvent.TrackSubscribed -> event.participant.identity?.let { fit(it.value) }
+                    is RoomEvent.TrackPublished, is RoomEvent.Reconnected -> if (!watching) watch(false)
+                    else -> {}
+                }
                 when (event) {
                     is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.TrackPublished,
                     is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
@@ -164,6 +182,30 @@ internal class LiveKitRoom(context: Context, private val scope: CoroutineScope) 
         if (showsCamera(user)) find(user, Track.Source.CAMERA)?.track as? VideoTrack else null
 
     override fun prepare(view: TextureViewRenderer) = room.initVideoRenderer(view)
+
+    override fun size(user: String, box: Any, width: Int, height: Int) {
+        val before = boxes.remove(box)?.first
+        if (width > 0 && height > 0) boxes[box] = user to Track.Dimensions(width, height)
+        for (changed in setOfNotNull(before, user)) fit(changed)
+    }
+
+    /** The media server sends a picture no bigger than it is on the screen. */
+    private fun fit(user: String) {
+        val picture = find(user, Track.Source.CAMERA) as? RemoteTrackPublication ?: return
+        // LiveKit sends the same size only once, but a new picture starts with the biggest again.
+        picture.setVideoQuality(VideoQuality.LOW)
+        val biggest = boxes.values.filter { it.first == user }.maxByOrNull { it.second.width * it.second.height }
+        if (biggest != null) picture.setVideoDimensions(biggest.second)
+    }
+
+    override fun watch(on: Boolean) {
+        watching = on
+        if (closed) return
+        for (person in room.remoteParticipants.values) {
+            val picture = person.getTrackPublication(Track.Source.CAMERA) as? RemoteTrackPublication ?: continue
+            if (picture.isDesired != on) picture.setSubscribed(on)
+        }
+    }
 
     override fun close() {
         if (closed) return

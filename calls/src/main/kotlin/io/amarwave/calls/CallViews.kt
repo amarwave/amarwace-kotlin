@@ -93,6 +93,10 @@ public class CallVideo @JvmOverloads constructor(context: Context, attrs: Attrib
     private var picture: Picture? = null
     private var track: VideoTrack? = null
 
+    /** Tells the call how big the picture is. */
+    private var tell: ((width: Int, height: Int) -> Unit)? = null
+    private var told = 0 to 0
+
     /** Width through height of the picture. */
     private var shape = 0f
 
@@ -111,6 +115,8 @@ public class CallVideo @JvmOverloads constructor(context: Context, attrs: Attrib
             drop()
             if (now != null && call != null) {
                 track = now
+                val user = userId
+                tell = { width, height -> call.size(user, this, width, height) }
                 picture = Picture().also {
                     call.prepare(it)
                     addView(it)
@@ -126,6 +132,9 @@ public class CallVideo @JvmOverloads constructor(context: Context, attrs: Attrib
         track?.removeRenderer(old)
         removeView(old)
         old.release()
+        tell?.invoke(0, 0)
+        tell = null
+        told = 0 to 0
         picture = null
         track = null
         shape = 0f
@@ -154,7 +163,13 @@ public class CallVideo @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        place { it, width, height, x, y -> it.layout(x, y, x + width, y + height) }
+        place { it, width, height, x, y ->
+            it.layout(x, y, x + width, y + height)
+            if (told != width to height) {
+                told = width to height
+                tell?.invoke(width, height)
+            }
+        }
     }
 
     /** The renderer fills its own box, so the box has the shape of the picture when all of it must be seen. */

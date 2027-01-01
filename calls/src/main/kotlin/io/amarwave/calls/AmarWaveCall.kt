@@ -391,10 +391,15 @@ public class AmarWaveCall internal constructor(
         room?.prepare(view)
     }
 
+    internal fun size(userId: String, box: Any, width: Int, height: Int) {
+        room?.size(userId, box, width, height)
+    }
+
     /** Android allows no camera in the background, and others should not see a frozen picture. */
     private fun seen(inBackground: Boolean) {
         if (inBackground == background) return
         background = inBackground
+        room?.watch(!inBackground)
         changed()
         restCamera()
     }

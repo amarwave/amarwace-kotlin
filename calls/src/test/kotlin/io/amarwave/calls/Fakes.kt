@@ -20,6 +20,7 @@ internal class FakeRoom(private val media: FakeMedia) : MediaRoom {
     val cameras = mutableListOf<Boolean>()
     val microphones = mutableListOf<Boolean>()
     val fronts = mutableListOf<Boolean>()
+    val watched = mutableListOf<Boolean>()
     val speakers = mutableListOf<Pair<Boolean, Boolean>>()
     var at: CallPass? = null
     var closed = false
@@ -58,6 +59,8 @@ internal class FakeRoom(private val media: FakeMedia) : MediaRoom {
     override fun showsCamera(user: String) = hasCamera(user) && cameras.last()
     override fun picture(user: String): VideoTrack? = null
     override fun prepare(view: TextureViewRenderer) {}
+    override fun size(user: String, box: Any, width: Int, height: Int) {}
+    override fun watch(on: Boolean) { watched += on }
     override fun close() { closed = true }
 }
 

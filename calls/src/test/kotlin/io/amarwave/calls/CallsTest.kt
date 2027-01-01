@@ -334,6 +334,7 @@ class CallsTest {
         call.hangUp()
         seconds(5)
         assertEquals(7, cameras.size, "the call is over: nothing more to turn off")
+        assertEquals(listOf(false, true, false, true, false, true, false), x.media.room.watched, "no pictures of the others meanwhile")
     }
 
     @Test fun `the user leaves the app while a video call connects`() = runTest {
