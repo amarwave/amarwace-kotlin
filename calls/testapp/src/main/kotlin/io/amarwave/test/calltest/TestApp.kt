@@ -46,6 +46,7 @@ class TestApp : Application() {
         GlobalScope.launch { for (text in notes) ask("/note", JSONObject().put("note", text)) }
         aw = AmarWave(AmarWaveConfig(appKey = "YOUR_APP_KEY", apiHost = "10.0.2.2", apiPort = 4500, forceTLS = false))
         aw.user.javaClass.getDeclaredField("id").apply { isAccessible = true }.set(aw.user, "ali")
+        io.livekit.android.LiveKit.loggingLevel = io.livekit.android.util.LoggingLevel.VERBOSE
         calls = AmarWaveCalls(this, aw, authEndpoint = "$URL/auth")
         calls.setNames(mapOf("sara" to "Sara Khan"))
         calls.onIncoming = { call ->
@@ -87,7 +88,9 @@ private suspend fun until(seconds: Int = 40, ok: suspend () -> Boolean): Boolean
 
 class MainActivity : Activity() {
     private val app get() = application as TestApp
-    private lateinit var view: CallView
+    private var view: CallView
+        get() = screen!!
+        set(value) { screen = value }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -95,8 +98,9 @@ class MainActivity : Activity() {
         view.name = { if (it == "sara") "Sara Khan" else "Ali" }
         setContentView(view)
         GlobalScope.launch(Dispatchers.Main) { app.shown.collect { view.call = it } }
-        if (!started) GlobalScope.launch(Dispatchers.Main) {
-            started = true
+        if (started) return
+        started = true // Android may make the screen again at once
+        GlobalScope.launch(Dispatchers.Main) {
             try {
                 test()
             } catch (e: Throwable) {
@@ -177,5 +181,6 @@ class MainActivity : Activity() {
 
     private companion object {
         var started = false
+        var screen: CallView? = null // the newest one
     }
 }

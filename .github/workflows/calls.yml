@@ -51,8 +51,8 @@ jobs:
         with: { name: android, path: "${{ runner.temp }}" }
       - run: |
           mv "$RUNNER_TEMP/testapp-debug.apk" "$RUNNER_TEMP/calltest.apk"
-          curl -sSL https://get.livekit.io | bash
-          curl -sSL https://get.livekit.io/cli | bash
+          for i in 1 2 3 4 5; do curl -sSL https://get.livekit.io | bash && break; sleep 15; done
+          for i in 1 2 3 4 5; do curl -sSL https://get.livekit.io/cli | bash && break; sleep 15; done
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -67,4 +67,4 @@ jobs:
           script: bash calls/testapp/android.sh
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: android-pictures, path: "${{ runner.temp }}/shot-*.png", retention-days: 3 }
+        with: { name: android-pictures, path: "${{ runner.temp }}/*.[pl][no]g", retention-days: 3 }

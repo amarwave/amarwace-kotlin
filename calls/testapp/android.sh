@@ -24,7 +24,7 @@ bad=0; ok() { if "${@:2}"; then echo "PASS $1"; else echo "FAIL $1"; bad=1; fi; 
 
 adb root > /dev/null; sleep 3; adb wait-for-device
 adb shell settings put global hide_error_dialogs 1 # of the slow launcher
-adb logcat -c; adb install -g calltest.apk
+adb logcat -G 16M; adb logcat -c; adb install -g calltest.apk
 adb shell cmd deviceidle whitelist +$id > /dev/null
 echo '── the app calls and is called'
 adb shell am start -n $id/.MainActivity > /dev/null
@@ -81,7 +81,7 @@ adb shell dumpsys audio | grep -qi earpiece && ok 'the small speaker' grep -qx '
 ok 'muted at once' bash -c "grep '^muted' server.log | head -2 | tr '\n' ' ' | grep -qx 'muted true muted false '"
 ok 'pictures arrive, also after the background' [ "$(count '^pictures of sara: many')" = 2 ]
 ok 'no error' [ "$(count FAILED)" = 0 ]
-adb logcat -d | grep -E "E AndroidRuntime|FATAL|AmarWave|CallService|I flutter" | cut -c1-400 | tail -80
+adb logcat -d > phone.log; grep -E "E AndroidRuntime|FATAL|AmarWave|CallService|I flutter" phone.log | cut -c1-400 | tail -80
 tail -5 sara.log; kill $(jobs -p) 2> /dev/null
 [ $bad = 0 ] && echo ALL PASSED
 exit $bad
