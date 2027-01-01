@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import livekit.org.webrtc.PeerConnectionFactory
 
 /** What a call hears of the media server, on the main thread. */
 internal interface MediaNews {
@@ -76,13 +77,27 @@ internal interface MediaRoom {
     fun close()
 }
 
+/**
+ * LiveKit puts the start of the encryption into the first packets, and they get bigger than 512
+ * bytes. The media server closes a TCP connection that starts so, and sometimes does not answer
+ * over UDP either (github.com/livekit/livekit/issues/5423). WebRTC takes the last settings.
+ */
+private fun smallFirstPacket(context: Context) {
+    LiveKit.init(context)
+    PeerConnectionFactory.initialize(
+        PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+            .setNativeLibraryName("lkjingle_peerconnection_so")
+            .createInitializationOptions(),
+    )
+}
+
 internal class LiveKitRoom(context: Context, private val scope: CoroutineScope) : MediaRoom {
     private val sound = AudioSwitchHandler(context).apply { loggingEnabled = false }
 
     // Not adaptiveStream: it pauses WebRTC while pictures still arrive, and then a picture
     // sometimes stays empty for the rest of the call. size() and watch() do the same work.
     private val room = LiveKit.create(
-        context,
+        context.also(::smallFirstPacket),
         RoomOptions(adaptiveStream = false, dynacast = true),
         LiveKitOverrides(audioOptions = AudioOptions(audioHandler = sound)),
     )

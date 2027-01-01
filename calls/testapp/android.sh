@@ -3,7 +3,8 @@
 here=$(cd "$(dirname "$0")" && pwd); cd "${RUNNER_TEMP:-/tmp}"
 id=io.amarwave.test.calltest
 node "$here/server.mjs" > server.log 2>&1 &
-livekit-server --dev --bind 0.0.0.0 --node-ip "$(hostname -I | awk '{print $1}')" > media.log 2>&1 &
+[ "$NET" = tcp ] && only=(--config-body 'rtc: {force_tcp: true, tcp_port: 7881}') # as in a network without UDP
+livekit-server --dev "${only[@]}" --bind 0.0.0.0 --node-ip "$(hostname -I | awk '{print $1}')" > media.log 2>&1 &
 sudo tcpdump -Z root -U -i any -w net.log 'tcp port 7881 or (udp port 7882 and udp[8] < 4)' 2> /dev/null & # how calls connect
 sleep 2
 lk room join --url ws://localhost:7880 --api-key devkey --api-secret secret --identity sara --publish-demo test > sara.log 2>&1 &
