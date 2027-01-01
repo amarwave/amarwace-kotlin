@@ -44,6 +44,9 @@ jobs:
     name: Calls in the emulator
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { try: [1, 2, 3] } # a call that fails only sometimes is found too
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -67,4 +70,4 @@ jobs:
           script: bash calls/testapp/android.sh
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: android-pictures, path: "${{ runner.temp }}/*.[pl][no]g", retention-days: 3 }
+        with: { name: "android-pictures-${{ matrix.try }}", path: "${{ runner.temp }}/*.[pl][no]g", retention-days: 3 }
