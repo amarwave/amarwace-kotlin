@@ -2,7 +2,7 @@
 # Runs the app of app.sh in the emulator, with a real media server on this computer.
 here=$(cd "$(dirname "$0")" && pwd); cd "${RUNNER_TEMP:-/tmp}"
 id=io.amarwave.test.calltest
-MEDIA_HOST=10.0.2.2 node "$here/server.mjs" > server.log 2>&1 &
+node "$here/server.mjs" > server.log 2>&1 &
 livekit-server --dev --bind 0.0.0.0 --node-ip "$(hostname -I | awk '{print $1}')" > media.log 2>&1 &
 sudo tcpdump -Z root -U -i any -w net.log 'tcp port 7881 or (udp port 7882 and udp[8] < 4)' 2> /dev/null & # how calls connect
 sleep 2
@@ -19,11 +19,12 @@ tap() { # the button with this text
     sleep 1
   done; echo "NO BUTTON $1"; return 1
 }
-push() { adb shell "am broadcast -a com.google.android.c2dm.intent.RECEIVE -n $id/io.amarwave.calls.CallPush --es amarwave_call '$1'" > /dev/null; }
+push() { adb shell "am broadcast -n $id/.Knock --es amarwave_call '$1'" > /dev/null; }
 close() { for _ in $(seq 15); do adb shell am kill $id; sleep 1; adb shell pidof $id > /dev/null || return 0; done; }
 bad=0; ok() { if "${@:2}"; then echo "PASS $1"; else echo "FAIL $1"; bad=1; fi; }
 
 adb root > /dev/null; sleep 3; adb wait-for-device
+for port in 4500 7880; do adb reverse tcp:$port tcp:$port > /dev/null; done
 adb shell settings put global hide_error_dialogs 1 # of the slow launcher
 adb logcat -G 16M; adb logcat -c; adb install -g calltest.apk
 adb shell cmd deviceidle whitelist +$id > /dev/null

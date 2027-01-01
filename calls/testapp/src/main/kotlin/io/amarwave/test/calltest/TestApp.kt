@@ -26,7 +26,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-private const val URL = "http://10.0.2.2:4500"
+private const val URL = "http://localhost:4500" // adb reverse brings it to the computer
 private val http = OkHttpClient()
 
 private suspend fun ask(path: String, body: JSONObject = JSONObject()) = withContext(Dispatchers.IO) {
@@ -44,7 +44,7 @@ class TestApp : Application() {
     override fun onCreate() {
         super.onCreate()
         GlobalScope.launch { for (text in notes) ask("/note", JSONObject().put("note", text)) }
-        aw = AmarWave(AmarWaveConfig(appKey = "YOUR_APP_KEY", apiHost = "10.0.2.2", apiPort = 4500, forceTLS = false))
+        aw = AmarWave(AmarWaveConfig(appKey = "YOUR_APP_KEY", apiHost = "localhost", apiPort = 4500, forceTLS = false))
         aw.user.javaClass.getDeclaredField("id").apply { isAccessible = true }.set(aw.user, "ali")
         io.livekit.android.LiveKit.loggingLevel = io.livekit.android.util.LoggingLevel.VERBOSE
         calls = AmarWaveCalls(this, aw, authEndpoint = "$URL/auth")
