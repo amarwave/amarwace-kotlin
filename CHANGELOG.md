@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- Audio and video calls, for two people or a group: see the library `amarwave-kotlin-calls`. It uses the new `apiUrl`.
+
 ## 1.6.0
 
 - The client never gives up. Before, it stopped after 5 failed tries and stayed offline. `maxRetries` still sets a limit; its default is now 0, no limit.
