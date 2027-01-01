@@ -148,7 +148,7 @@ internal class World(
         posts += Sent(url, body, headers)
         val (status, answer) = reply(url)
             ?: if (url == AUTH) 200 to JSONObject(mapOf("auth" to "k:sig", "call" to "ORDER"))
-            else pass(video = media.rooms.last().opened.size > 1)
+            else pass(video = (media.rooms.lastOrNull()?.opened?.size ?: 0) > 1)
         status to answer.toString()
     }
     val calls = AmarWaveCalls(

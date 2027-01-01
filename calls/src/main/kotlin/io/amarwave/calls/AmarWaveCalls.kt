@@ -260,7 +260,7 @@ public class AmarWaveCalls internal constructor(
         }
         val call = current
         if (call?.id != it.call.id) return
-        scope.launch { call.answer() }
+        call.answer()
         tell() // after the state has changed: the user is not asked again
     }
 

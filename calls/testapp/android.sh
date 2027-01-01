@@ -77,7 +77,7 @@ for line in 'connected: connected, camera true, loudspeaker true' 'muted true' '
   'after the background: connected, camera true' 'incoming x1: incoming' 'done'; do ok "$line" grep -qx "$line" server.log; done
 ok 'pictures arrive, also after the background' [ "$(count '^pictures of sara: many')" = 2 ]
 ok 'no error' [ "$(count FAILED)" = 0 ]
-adb logcat -d | grep -E "AndroidRuntime|FATAL|AmarWave|CallService|I flutter" | cut -c1-400 | tail -80
+adb logcat -d | grep -E "E AndroidRuntime|FATAL|AmarWave|CallService|I flutter" | cut -c1-400 | tail -80
 tail -5 sara.log; kill $(jobs -p) 2> /dev/null
 [ $bad = 0 ] && echo ALL PASSED
 exit $bad

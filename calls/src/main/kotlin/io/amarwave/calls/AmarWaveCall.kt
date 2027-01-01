@@ -119,10 +119,14 @@ public class AmarWaveCall internal constructor(
     }
 
     /** The user has answered already, on the lock screen or in the notification. */
-    internal suspend fun answer() {
+    internal fun answer() {
         if (accepting || (state != CallState.INCOMING && room != null)) return
         accepting = true
         set(CallState.CONNECTING)
+        calls.scope.launch { connectAnswered() }
+    }
+
+    private suspend fun connectAnswered() {
         var room: MediaRoom? = null
         try {
             room = calls.open(video)
