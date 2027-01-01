@@ -132,8 +132,10 @@ The phone wakes up and rings, also when it is locked. The user sees who is calli
 
 ```kotlin
 val beams = aw.beams(storage, "https://example.com/beams/auth", login)
-beams.start(fcmToken)
-beams.setUser("karim")
+withContext(Dispatchers.IO) { // both wait for the network
+    beams.start(fcmToken)
+    beams.setUser("karim")
+}
 
 calls.setNames(mapOf("sara" to "Sara Khan")) // shown when the closed app rings; without it, the user ID
 if (!calls.canFillLockScreen) calls.openLockScreenSettings() // Android 14 and newer

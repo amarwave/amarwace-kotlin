@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
@@ -87,11 +88,10 @@ public class CallService extends Service {
       builder = new Notification.Builder(this);
     }
     String icon = texts.getString("icon");
-    int image = icon == null ? 0 : getResources().getIdentifier(icon, "drawable", getPackageName());
     PendingIntent hangUp = PendingIntent.getService(
         this, 0, new Intent(this, CallService.class).setAction(HANG_UP), PendingIntent.FLAG_IMMUTABLE);
     builder
-        .setSmallIcon(image != 0 ? image : getApplicationInfo().icon)
+        .setSmallIcon(image(this, icon))
         .setContentTitle(title)
         .setContentText(texts.getString("text", "Tap to go back to the call"))
         .setOngoing(true)
@@ -119,5 +119,12 @@ public class CallService extends Service {
     Phone.hangUp();
     Phone.leave(getApplicationContext()); // the app may be gone before it can say so
     super.onTaskRemoved(intent);
+  }
+
+  /** The image of this name, else the icon of the app. Without an image Android stops the app. */
+  static int image(Context context, String name) {
+    int image = name == null ? 0 : context.getResources().getIdentifier(name, "drawable", context.getPackageName());
+    if (image == 0) image = context.getApplicationInfo().icon;
+    return image == 0 ? android.R.drawable.stat_sys_phone_call : image;
   }
 }

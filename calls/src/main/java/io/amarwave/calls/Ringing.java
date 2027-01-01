@@ -168,9 +168,8 @@ final class Ringing {
         : new Notification.Builder(context).setPriority(Notification.PRIORITY_MAX)
             .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), sound()).setVibrate(VIBRATE);
     String icon = store(context).getString("text.icon", null);
-    int image = icon == null ? 0 : context.getResources().getIdentifier(icon, "drawable", context.getPackageName());
     builder
-        .setSmallIcon(image != 0 ? image : context.getApplicationInfo().icon)
+        .setSmallIcon(CallService.image(context, icon))
         .setContentTitle(caller)
         .setContentText(kind(context, call))
         .setCategory(Notification.CATEGORY_CALL)
