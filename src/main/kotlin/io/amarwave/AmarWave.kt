@@ -90,7 +90,9 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
     @Volatile private var reconnectTimer: ScheduledFuture<*>? = null
 
     private val resolvedWsBase: String
-    private val resolvedApiBase: String
+
+    /** The address of the AmarWave API that this client uses. */
+    val apiUrl: String
 
     init {
         val clusterKey = config.cluster.lowercase()
@@ -105,7 +107,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
             else -> if (useTLS) cluster.wss else cluster.ws
         }
 
-        resolvedApiBase = when {
+        apiUrl = when {
             config.apiHost != null -> "http${if (config.usesTLS(config.apiHost)) "s" else ""}://${config.apiHost}:${config.apiPort}"
             else -> cluster.api
         }
@@ -224,7 +226,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
 
         return try {
             val req = Request.Builder()
-                .url("$resolvedApiBase/api/v1/trigger")
+                .url("$apiUrl/api/v1/trigger")
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
             calls.newCall(req).execute().use { it.isSuccessful }
@@ -243,7 +245,7 @@ class AmarWave(private val config: AmarWaveConfig) : EventEmitter() {
      */
     @JvmOverloads
     fun beams(storage: BeamsStorage, authEndpoint: String? = null, authHeaders: Map<String, String> = emptyMap()): Beams =
-        Beams(http.newBuilder().readTimeout(15, TimeUnit.SECONDS).build(), resolvedApiBase, config.appKey, storage, authEndpoint, authHeaders)
+        Beams(http.newBuilder().readTimeout(15, TimeUnit.SECONDS).build(), apiUrl, config.appKey, storage, authEndpoint, authHeaders)
 
     // ── WebSocket ─────────────────────────────────────────────────────────────
 

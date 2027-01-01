@@ -8,3 +8,5 @@ out/
 *.iml
 local.properties
 .DS_Store
+
+!calls/gradle/wrapper/gradle-wrapper.jar
