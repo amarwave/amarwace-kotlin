@@ -84,6 +84,7 @@ for line in 'connected: connected, camera true, loudspeaker true' 'muted true' '
 adb shell dumpsys audio | grep -qi earpiece && ok 'the small speaker' grep -qx 'loudspeaker false' server.log
 ok 'muted at once' bash -c "grep '^muted' server.log | head -2 | tr '\n' ' ' | grep -qx 'muted true muted false '"
 ok 'pictures arrive, also after the background' [ "$(count '^pictures of sara: many')" = 2 ]
+ok 'the calls really went this way' [ "$(grep 'selected ICE candidate pair' media.log | grep '"participant": "ali"' | grep -oE '"localProtocol": "[a-z]+"' | sort -u)" = "\"localProtocol\": \"${NET:-udp}\"" ]
 ok 'no error' [ "$(count FAILED)" = 0 ]
 adb logcat -d > phone.log; grep -E "E AndroidRuntime|FATAL|AmarWave|CallService|I flutter" phone.log | cut -c1-400 | tail -80
 tail -5 sara.log; kill $(jobs -p) 2> /dev/null
