@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: { try: [1, 2, 3] } # a call that fails only sometimes is found too
+      matrix: { try: [1, 2, 3, 4, 5, 6] } # a call that fails only sometimes is found too
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -54,8 +54,10 @@ jobs:
         with: { name: android, path: "${{ runner.temp }}" }
       - run: |
           mv "$RUNNER_TEMP/testapp-debug.apk" "$RUNNER_TEMP/calltest.apk"
-          for i in 1 2 3 4 5; do curl -sSL https://get.livekit.io | bash && break; sleep 15; done
-          for i in 1 2 3 4 5; do curl -sSL https://get.livekit.io/cli | bash && break; sleep 15; done
+          cd "$RUNNER_TEMP"; for tool in livekit/releases/download/v1.14.1/livekit_1.14.1 livekit-cli/releases/download/v3.0.2/lk_3.0.2; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/livekit/${tool}_linux_amd64.tar.gz" | sudo tar -xz -C /usr/local/bin
+          done
+          livekit-server --version && lk --version
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
